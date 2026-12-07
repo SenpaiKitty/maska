@@ -316,6 +316,8 @@
           <span class="w-2 h-2 rounded-full bg-dedsec-green"></span>
           <h3 class="text-xs font-bold uppercase tracking-wider text-zinc-300">Terminál // BLE Komunikační log</h3>
         </div>
+        <button id="copyLogBtn" type="button">Kopírovat log</button>
+          <span id="copyLogStatus" aria-live="polite"></span>
         <button id="btnClearLog" class="text-[11px] text-zinc-500 hover:text-zinc-300 transition cursor-pointer">
           Vyčistit log
         </button>
@@ -384,6 +386,60 @@
       const now = new Date();
       const time = now.toTimeString().split(' ')[0];
       const line = document.createElement('div');
+      const copyLogBtn = document.getElementById('copyLogBtn');
+const copyLogStatus = document.getElementById('copyLogStatus');
+
+function getLogText() {
+  const container = document.getElementById('bleLog') || document.querySelector('.log-terminal');
+  if (!container) return '';
+
+  const lines = container.querySelectorAll('.log-line, .log-entry, p, div');
+  if (lines.length > 0) {
+    return Array.from(lines)
+      .map(el => el.innerText.trim())
+      .filter(Boolean)
+      .join('\n');
+  }
+  return container.innerText.trim();
+}
+
+async function copyTextToClipboard(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.setAttribute('readonly', '');
+  textarea.style.position = 'fixed';
+  textarea.style.opacity = '0';
+  document.body.appendChild(textarea);
+  textarea.select();
+  document.execCommand('copy');
+  document.body.removeChild(textarea);
+}
+
+copyLogBtn?.addEventListener('click', async () => {
+  const text = getLogText();
+  if (!text) {
+    if (copyLogStatus) copyLogStatus.textContent = 'Log je prázdný';
+    return;
+  }
+
+  try {
+    await copyTextToClipboard(text);
+    const originalLabel = copyLogBtn.textContent;
+    copyLogBtn.textContent = 'Zkopírováno!';
+    if (copyLogStatus) copyLogStatus.textContent = 'Zkopírováno do schránky';
+    setTimeout(() => {
+      copyLogBtn.textContent = originalLabel;
+      if (copyLogStatus) copyLogStatus.textContent = '';
+    }, 1500);
+  } catch (err) {
+    if (copyLogStatus) copyLogStatus.textContent = 'Kopírování se nepodařilo';
+  }
+});
 
       let colorClass = 'text-zinc-300';
       let prefix = '[INFO]';
