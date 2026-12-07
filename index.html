@@ -1,0 +1,1028 @@
+<!DOCTYPE html>
+<html lang="cs" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DEDSEC // WRENCH MASK CONTROLLER (SL-004)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+          colors: {
+            dedsec: {
+              bg: '#09090b',
+              panel: '#121216',
+              border: '#27272a',
+              accent: '#00f0ff',
+              pink: '#ff0055',
+              green: '#00ff66',
+              muted: '#71717a',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      font-family: 'JetBrains Mono', monospace;
+      background-color: #09090b;
+      color: #f4f4f5;
+      background-image:
+        radial-gradient(circle at 15% 15%, rgba(0, 240, 255, 0.06), transparent 35%),
+        radial-gradient(circle at 85% 85%, rgba(255, 0, 85, 0.06), transparent 35%);
+    }
+
+    /* Jemná mřížka na pozadí */
+    .cyber-grid-bg {
+      background-size: 24px 24px;
+      background-image: 
+        linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+    }
+
+    /* LED Pixel styly */
+    .led-pixel {
+      transition: background-color 0.06s ease, box-shadow 0.06s ease, transform 0.05s ease;
+      touch-action: none;
+      user-select: none;
+    }
+
+    .led-on-white {
+      background-color: #ffffff;
+      box-shadow: 0 0 8px rgba(255, 255, 255, 0.9), 0 0 14px rgba(0, 240, 255, 0.5);
+    }
+
+    .led-on-pink {
+      background-color: #ff2a85;
+      box-shadow: 0 0 8px rgba(255, 42, 133, 0.95), 0 0 14px rgba(255, 0, 85, 0.6);
+    }
+
+    .led-off {
+      background-color: #18181b;
+    }
+
+    /* Vlastní scrollbar pro konzoli */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #09090b;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #27272a;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #3f3f46;
+    }
+  </style>
+</head>
+<body class="min-h-screen cyber-grid-bg flex flex-col justify-between p-3 sm:p-6">
+
+  <!-- Hlavní kontejner -->
+  <div class="max-w-5xl w-full mx-auto space-y-5">
+
+    <!-- Hlavička DedSec -->
+    <header class="bg-dedsec-panel/90 backdrop-blur border border-dedsec-border rounded-2xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4 shadow-xl">
+      <div class="space-y-1">
+        <div class="flex items-center gap-2">
+          <span class="inline-block w-2.5 h-2.5 rounded-full bg-dedsec-accent animate-pulse"></span>
+          <span class="text-xs uppercase tracking-widest text-dedsec-accent font-bold">DEDSEC // CTOS_OVERRIDE_v2.4</span>
+        </div>
+        <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight text-white">
+          WRENCH MASK <span class="text-dedsec-pink">BLE</span> CONTROLLER
+        </h1>
+        <p class="text-xs text-dedsec-muted">
+          Ovládání LED matice 12×36 (SL-004 / GLASSES) přímo z prohlížeče přes Web Bluetooth
+        </p>
+      </div>
+
+      <!-- Stav připojení a tlačítka -->
+      <div class="flex flex-wrap items-center gap-2.5">
+        <div id="statusBadge" class="flex items-center gap-2 px-3 py-2 rounded-xl bg-zinc-900 border border-dedsec-border text-xs">
+          <span id="statusDot" class="w-2.5 h-2.5 rounded-full bg-red-500"></span>
+          <span id="statusText" class="text-zinc-300 font-semibold">ODPOJENO</span>
+        </div>
+
+        <button id="btnConnect" class="px-4 py-2.5 rounded-xl bg-dedsec-accent text-zinc-950 font-bold text-xs sm:text-sm hover:bg-cyan-300 active:scale-95 transition cursor-pointer shadow-lg shadow-cyan-500/20">
+          ⚡ Připojit k brýlím (BLE)
+        </button>
+
+        <button id="btnDisconnect" disabled class="px-3.5 py-2.5 rounded-xl bg-zinc-800 text-zinc-400 font-semibold text-xs sm:text-sm border border-zinc-700 hover:bg-zinc-700 hover:text-white disabled:opacity-40 disabled:pointer-events-none transition cursor-pointer">
+          Odpojit
+        </button>
+      </div>
+    </header>
+
+    <!-- Upozornění pro Web Bluetooth (zobrazí se automaticky, pokud chybí podpora nebo HTTPS) -->
+    <div id="bleWarning" class="hidden bg-amber-950/60 border border-amber-500/50 text-amber-200 rounded-2xl p-4 text-xs leading-relaxed">
+      <strong class="text-amber-400 block mb-1">⚠️ Upozornění Web Bluetooth API:</strong>
+      <span id="bleWarningText"></span>
+    </div>
+
+    <!-- Nastavení BLE kanálu -->
+    <section class="bg-dedsec-panel/90 border border-dedsec-border rounded-2xl p-4 sm:p-5 space-y-4 shadow-lg">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-dedsec-border pb-3">
+        <h2 class="text-sm font-bold uppercase tracking-wider text-white flex items-center gap-2">
+          <span class="text-dedsec-accent">#</span> 1. Nastavení Bluetooth kanálu (GATT)
+        </h2>
+        <span id="deviceInfo" class="text-xs text-dedsec-muted">Zařízení: žádné</span>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <!-- Výběr charakteristiky -->
+        <div class="space-y-1.5">
+          <label for="charSelect" class="block text-xs text-zinc-400">Cílová charakteristika (UUID):</label>
+          <select id="charSelect" class="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:border-dedsec-accent">
+            <option value="0xae01">0xAE01 (Jieli Service 0xAE00 - doporučeno)</option>
+            <option value="d44bc439-abfd-45a2-b575-925416129600">...129600 (Data Write 1)</option>
+            <option value="d44bc439-abfd-45a2-b575-92541612960a">...12960a (Data Write 2)</option>
+            <option value="d44bc439-abfd-45a2-b575-92541612960b">...12960b (Data Write 3)</option>
+            <option value="0xfff1">0xFFF1 (Service 0xFFF0)</option>
+            <option value="0xfff2">0xFFF2 (Service 0xFFF0)</option>
+          </select>
+        </div>
+
+        <!-- Režim zápisu -->
+        <div class="space-y-1.5">
+          <label for="writeMode" class="block text-xs text-zinc-400">Režim zápisu (BLE Write):</label>
+          <select id="writeMode" class="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:border-dedsec-accent">
+            <option value="withoutResponse">Write Without Response (rychlý / 0xAE01)</option>
+            <option value="withResponse">Write With Response (s potvrzením)</option>
+            <option value="auto">Automaticky podle charakteristiky</option>
+          </select>
+        </div>
+
+        <!-- Náhled barvy LED v editoru -->
+        <div class="space-y-1.5">
+          <label for="previewColor" class="block text-xs text-zinc-400">Barva náhledu v editoru:</label>
+          <select id="previewColor" class="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:border-dedsec-accent">
+            <option value="white">⚪ Bílá (Finální Wrench maska)</option>
+            <option value="pink">🩷 Růžová (Tvůj testovací kus SL-004)</option>
+          </select>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interaktivní editor LED matice 12x36 -->
+    <section class="bg-dedsec-panel/90 border border-dedsec-border rounded-2xl p-4 sm:p-5 space-y-4 shadow-lg">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-dedsec-border pb-3">
+        <div>
+          <h2 class="text-sm font-bold uppercase tracking-wider text-white flex items-center gap-2">
+            <span class="text-dedsec-pink">#</span> 2. Editor očí (Matice 12 × 36 pixelů)
+          </h2>
+          <p class="text-[11px] text-dedsec-muted mt-0.5">
+            Klikni nebo táhni prstem/myší po mřížce. Čárkovaná čára uprostřed značí kořen nosu (18 | 18).
+          </p>
+        </div>
+
+        <!-- Nástroje kreslení -->
+        <div class="flex items-center gap-2">
+          <button id="btnInvert" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200 border border-zinc-700 transition cursor-pointer">
+            ⇄ Invertovat
+          </button>
+          <button id="btnClear" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-red-950/60 text-xs text-red-300 border border-zinc-700 hover:border-red-500/50 transition cursor-pointer">
+            ✕ Vymazat
+          </button>
+        </div>
+      </div>
+
+      <!-- Šablony výrazů Wrenche -->
+      <div class="space-y-2">
+        <span class="text-[11px] uppercase tracking-wider text-zinc-400 block">Přednastavené výrazy (Watch Dogs 2):</span>
+        <div class="flex flex-wrap gap-2">
+          <button data-preset="xx" class="preset-btn px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-dedsec-accent/60 text-xs font-bold text-dedsec-accent transition cursor-pointer">
+            X X (Výchozí)
+          </button>
+          <button data-preset="happy" class="preset-btn px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-semibold text-white transition cursor-pointer">
+            ^ ^ (Veselé)
+          </button>
+          <button data-preset="wink" class="preset-btn px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-semibold text-white transition cursor-pointer">
+            X - (Mrknutí)
+          </button>
+          <button data-preset="question" class="preset-btn px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-semibold text-white transition cursor-pointer">
+            ? ? (Zmatený)
+          </button>
+          <button data-preset="heart" class="preset-btn px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-semibold text-white transition cursor-pointer">
+            &lt;3 &lt;3 (Srdíčka)
+          </button>
+          <button data-preset="angry" class="preset-btn px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-semibold text-white transition cursor-pointer">
+            &gt; &lt; (Naštvaný)
+          </button>
+          <button data-preset="surprised" class="preset-btn px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-semibold text-white transition cursor-pointer">
+            O O (Šok)
+          </button>
+          <button data-preset="dead" class="preset-btn px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-semibold text-white transition cursor-pointer">
+            + + (K.O.)
+          </button>
+        </div>
+      </div>
+
+      <!-- Kontejner mřížky 12x36 -->
+      <div class="bg-zinc-950 border border-zinc-800 rounded-2xl p-2.5 sm:p-4 overflow-x-auto">
+        <div class="min-w-[540px]">
+          <!-- Popisky levého a pravého oka -->
+          <div class="grid grid-cols-2 text-[10px] text-zinc-500 uppercase tracking-widest mb-1.5 px-1">
+            <div>◀ Levé oko (sloupce 1–18)</div>
+            <div class="text-right">Pravé oko (sloupce 19–36) ▶</div>
+          </div>
+
+          <!-- Samotná mřížka generovaná JS -->
+          <div id="ledGrid" class="grid gap-[2px] sm:gap-[3px] bg-zinc-900/70 p-2 rounded-xl border border-zinc-800" style="grid-template-columns: repeat(36, minmax(0, 1fr));">
+          </div>
+        </div>
+      </div>
+
+      <!-- Odeslání matice do brýlí -->
+      <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-1">
+        <div class="flex flex-col sm:flex-row sm:items-center gap-2">
+          <label for="packetFormat" class="text-xs text-zinc-400">Formát balení dat:</label>
+          <select id="packetFormat" class="bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-dedsec-accent">
+            <option value="sl004_header">SL-004 / Jieli hlavička + 54B bitmapa (po 20B paketech)</option>
+            <option value="raw_54">Čistá bitmapa 54 bajtů (sloupcově 36×12 bitů)</option>
+            <option value="raw_row_54">Čistá bitmapa 54 bajtů (řádkově 12×36 bitů)</option>
+          </select>
+        </div>
+
+        <button id="btnSendMatrix" class="px-5 py-3 rounded-xl bg-dedsec-pink text-white font-bold text-xs sm:text-sm hover:bg-pink-500 active:scale-95 transition cursor-pointer shadow-lg shadow-pink-500/20">
+          🚀 Odeslat vzor do brýlí
+        </button>
+      </div>
+    </section>
+
+    <!-- Rychlé testování HEX příkazů -->
+    <section class="bg-dedsec-panel/90 border border-dedsec-border rounded-2xl p-4 sm:p-5 space-y-4 shadow-lg">
+      <div class="border-b border-dedsec-border pb-3">
+        <h2 class="text-sm font-bold uppercase tracking-wider text-white flex items-center gap-2">
+          <span class="text-dedsec-green">#</span> 3. Rychlé testování HEX příkazů
+        </h2>
+        <p class="text-[11px] text-dedsec-muted mt-0.5">
+          Pošli libovolné hexadecimální bajty přímo do zvolené charakteristiky (např. <code class="text-zinc-300">01 02 03</code> nebo <code class="text-zinc-300">AA 55 01 01</code>) a sleduj reakci brýlí.
+        </p>
+      </div>
+
+      <!-- Vstupní pole pro vlastní HEX -->
+      <div class="flex flex-col sm:flex-row gap-2.5">
+        <input
+          id="hexInput"
+          type="text"
+          value="AA 55 01 01 00"
+          placeholder="Např. AA 55 01 01 nebo 05 00 01 00"
+          class="flex-1 bg-zinc-900 border border-zinc-700 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-dedsec-green font-mono focus:outline-none focus:border-dedsec-green uppercase"
+        />
+        <button id="btnSendHex" class="px-5 py-2.5 rounded-xl bg-dedsec-green text-zinc-950 font-bold text-xs sm:text-sm hover:bg-emerald-400 active:scale-95 transition cursor-pointer">
+          Odeslat HEX
+        </button>
+      </div>
+
+      <!-- Rychlá testovací tlačítka -->
+      <div class="space-y-1.5">
+        <span class="text-[11px] text-zinc-400 block">Rychlé testovací sekvence (kliknutím ihned odešleš):</span>
+        <div class="flex flex-wrap gap-2">
+          <button data-hex="01" class="quick-hex px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs text-zinc-200 transition cursor-pointer">
+            Test 1: <span class="text-dedsec-green">01</span>
+          </button>
+          <button data-hex="05 00 01 00 00" class="quick-hex px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs text-zinc-200 transition cursor-pointer">
+            Animace #1: <span class="text-dedsec-green">05 00 01 00 00</span>
+          </button>
+          <button data-hex="05 00 02 00 00" class="quick-hex px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs text-zinc-200 transition cursor-pointer">
+            Animace #2: <span class="text-dedsec-green">05 00 02 00 00</span>
+          </button>
+          <button data-hex="AA 55 01 01 01" class="quick-hex px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs text-zinc-200 transition cursor-pointer">
+            Režim A: <span class="text-dedsec-green">AA 55 01 01 01</span>
+          </button>
+          <button data-hex="AA 55 02 01 64" class="quick-hex px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs text-zinc-200 transition cursor-pointer">
+            Jas 100%: <span class="text-dedsec-green">AA 55 02 01 64</span>
+          </button>
+          <button data-hex="AA 55 02 01 15" class="quick-hex px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs text-zinc-200 transition cursor-pointer">
+            Jas 20%: <span class="text-dedsec-green">AA 55 02 01 15</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Komunikační konzole (Log) -->
+    <section class="bg-zinc-950 border border-dedsec-border rounded-2xl p-4 space-y-2.5 shadow-xl">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-dedsec-green"></span>
+          <h3 class="text-xs font-bold uppercase tracking-wider text-zinc-300">Terminál // BLE Komunikační log</h3>
+        </div>
+        <button id="btnClearLog" class="text-[11px] text-zinc-500 hover:text-zinc-300 transition cursor-pointer">
+          Vyčistit log
+        </button>
+      </div>
+      <div id="consoleLog" class="h-44 overflow-y-auto bg-black/70 border border-zinc-900 rounded-xl p-3 text-[11px] leading-relaxed space-y-1 font-mono">
+      </div>
+    </section>
+
+  </div>
+
+  <!-- Patička -->
+  <footer class="max-w-5xl w-full mx-auto mt-6 pb-2 text-center text-[11px] text-zinc-600">
+    DEDSEC FIELD TOOL // Určeno pro Chrome / Edge s podporou Web Bluetooth API (HTTPS nebo localhost)
+  </footer>
+
+  <script>
+    // ==========================================
+    // KONFIGURACE A STAV APLIKACE
+    // ==========================================
+    const ROWS = 12;
+    const COLS = 36;
+
+    // 2D pole stavu LED matice (12 řádků x 36 sloupců)
+    let matrix = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
+
+    // Stav kreslení myší/dotykem
+    let isDrawing = false;
+    let drawValue = 1;
+
+    // Web Bluetooth proměnné
+    let bleDevice = null;
+    let bleServer = null;
+    let discoveredCharacteristics = new Map(); // mapa UUID -> BluetoothRemoteGATTCharacteristic
+
+    // Známé služby pro SL-004 (GLASSES-8A1FA4)
+    const OPTIONAL_SERVICES = [
+      0xae00,
+      0xfff0,
+      0xfd00,
+      'd44bc439-abfd-45a2-b575-925416129600',
+      '0000ae00-0000-1000-8000-00805f9b34fb',
+      '0000fff0-0000-1000-8000-00805f9b34fb',
+      '0000fd00-0000-1000-8000-00805f9b34fb'
+    ];
+
+    // ==========================================
+    // DOM ELEMENTY
+    // ==========================================
+    const ledGridEl = document.getElementById('ledGrid');
+    const consoleLogEl = document.getElementById('consoleLog');
+    const statusDotEl = document.getElementById('statusDot');
+    const statusTextEl = document.getElementById('statusText');
+    const deviceInfoEl = document.getElementById('deviceInfo');
+    const btnConnect = document.getElementById('btnConnect');
+    const btnDisconnect = document.getElementById('btnDisconnect');
+    const charSelect = document.getElementById('charSelect');
+    const writeModeSelect = document.getElementById('writeMode');
+    const previewColorSelect = document.getElementById('previewColor');
+    const packetFormatSelect = document.getElementById('packetFormat');
+    const hexInput = document.getElementById('hexInput');
+
+    // ==========================================
+    // LOGOVÁNÍ DO TERMINÁLU
+    // ==========================================
+    function log(message, type = 'info') {
+      const now = new Date();
+      const time = now.toTimeString().split(' ')[0];
+      const line = document.createElement('div');
+
+      let colorClass = 'text-zinc-300';
+      let prefix = '[INFO]';
+
+      if (type === 'success') {
+        colorClass = 'text-dedsec-green';
+        prefix = '[OK]  ';
+      } else if (type === 'error') {
+        colorClass = 'text-red-400';
+        prefix = '[ERR] ';
+      } else if (type === 'tx') {
+        colorClass = 'text-dedsec-accent';
+        prefix = '[TX]  ';
+      } else if (type === 'rx') {
+        colorClass = 'text-dedsec-pink';
+        prefix = '[RX]  ';
+      } else if (type === 'warn') {
+        colorClass = 'text-amber-300';
+        prefix = '[WARN]';
+      }
+
+      line.className = colorClass;
+      line.textContent = `${time} ${prefix} ${message}`;
+      consoleLogEl.appendChild(line);
+      consoleLogEl.scrollTop = consoleLogEl.scrollHeight;
+    }
+
+    // ==========================================
+    // KONTROLA PODPORY WEB BLUETOOTH
+    // ==========================================
+    function checkBluetoothSupport() {
+      const warningBox = document.getElementById('bleWarning');
+      const warningText = document.getElementById('bleWarningText');
+
+      if (!navigator.bluetooth) {
+        warningBox.classList.remove('hidden');
+        warningText.textContent =
+          'Tvůj aktuální prohlížeč nepodporuje Web Bluetooth API. Otevři tuto stránku v Google Chrome nebo Microsoft Edge (na Androidu nebo PC) přes zabezpečený protokol HTTPS nebo localhost.';
+        log('Web Bluetooth API není v tomto prohlížeči dostupné.', 'warn');
+      } else if (window.location.protocol !== 'https:' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+        warningBox.classList.remove('hidden');
+        warningText.textContent =
+          'Stránka neběží přes HTTPS ani localhost. Prohlížeč může zablokovat přístup k Bluetooth, dokud soubor nespustíš přes lokální server nebo HTTPS.';
+        log('Detekováno nezabezpečené prostředí (není HTTPS/localhost).', 'warn');
+      } else {
+        log('Web Bluetooth API připraveno. Klikni na "Připojit k brýlím (BLE)".', 'success');
+      }
+    }
+
+    // ==========================================
+    // VYKRESLENÍ A INTERAKCE LED MŘÍŽKY (12x36)
+    // ==========================================
+    function buildGrid() {
+      ledGridEl.innerHTML = '';
+
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const cell = document.createElement('div');
+          cell.dataset.row = r;
+          cell.dataset.col = c;
+
+          // Oddělovač uprostřed (mezi sloupcem 17 a 18) pro levé a pravé oko
+          const centerDivider = c === 17 ? 'mr-1 sm:mr-1.5 border-r border-dashed border-cyan-500/40' : '';
+
+          cell.className = `led-pixel aspect-square rounded-[2px] sm:rounded-[3px] cursor-pointer led-off ${centerDivider}`;
+
+          // Ovládání myší
+          cell.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+            isDrawing = true;
+            drawValue = matrix[r][c] === 1 ? 0 : 1;
+            setPixel(r, c, drawValue);
+          });
+
+          cell.addEventListener('mouseenter', () => {
+            if (isDrawing) {
+              setPixel(r, c, drawValue);
+            }
+          });
+
+          ledGridEl.appendChild(cell);
+        }
+      }
+
+      // Ovládání dotykem na mobilu (tažení prstem po mřížce)
+      ledGridEl.addEventListener('touchstart', handleTouch, { passive: false });
+      ledGridEl.addEventListener('touchmove', handleTouch, { passive: false });
+      window.addEventListener('mouseup', () => { isDrawing = false; });
+      window.addEventListener('touchend', () => { isDrawing = false; });
+    }
+
+    function handleTouch(e) {
+      e.preventDefault();
+      const touch = e.touches[0];
+      const target = document.elementFromPoint(touch.clientX, touch.clientY);
+      if (target && target.classList.contains('led-pixel')) {
+        const r = parseInt(target.dataset.row, 10);
+        const c = parseInt(target.dataset.col, 10);
+        if (e.type === 'touchstart') {
+          isDrawing = true;
+          drawValue = matrix[r][c] === 1 ? 0 : 1;
+        }
+        if (isDrawing) {
+          setPixel(r, c, drawValue);
+        }
+      }
+    }
+
+    function setPixel(r, c, val) {
+      matrix[r][c] = val;
+      const index = r * COLS + c;
+      const cell = ledGridEl.children[index];
+      if (!cell) return;
+
+      const activeClass = previewColorSelect.value === 'pink' ? 'led-on-pink' : 'led-on-white';
+      cell.classList.remove('led-on-white', 'led-on-pink', 'led-off');
+      cell.classList.add(val === 1 ? activeClass : 'led-off');
+    }
+
+    function refreshGridVisuals() {
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          setPixel(r, c, matrix[r][c]);
+        }
+      }
+    }
+
+    // ==========================================
+    // ŠABLONY VÝRAZŮ PRO WRENCHE (12x36)
+    // ==========================================
+    // Každé oko má šířku 18 sloupců (levé: 0..17, pravé: 18..35)
+    const EYE_PATTERNS = {
+      // Klasické Wrenchovy X oči (tlusté křížky)
+      xx: [
+        "000000000000000000",
+        "001100000000001100",
+        "001110000000011100",
+        "000111000000111000",
+        "000011100001110000",
+        "000001111111100000",
+        "000001111111100000",
+        "000011100001110000",
+        "000111000000111000",
+        "001110000000011100",
+        "001100000000001100",
+        "000000000000000000"
+      ],
+      // Veselé oči ^ ^
+      happy: [
+        "000000000000000000",
+        "000000000000000000",
+        "000000011110000000",
+        "000000111111000000",
+        "000001110011100000",
+        "000011100001110000",
+        "000111000000111000",
+        "001110000000011100",
+        "001100000000001100",
+        "000000000000000000",
+        "000000000000000000",
+        "000000000000000000"
+      ],
+      // Mrknutí (zavřené oko -)
+      wink: [
+        "000000000000000000",
+        "000000000000000000",
+        "000000000000000000",
+        "000000000000000000",
+        "000000000000000000",
+        "001111111111111100",
+        "001111111111111100",
+        "000000000000000000",
+        "000000000000000000",
+        "000000000000000000",
+        "000000000000000000",
+        "000000000000000000"
+      ],
+      // Otazníky ? ?
+      question: [
+        "000000000000000000",
+        "000001111111000000",
+        "000011111111100000",
+        "000011100011100000",
+        "000000000011100000",
+        "000000001111000000",
+        "000000011100000000",
+        "000000011100000000",
+        "000000000000000000",
+        "000000011100000000",
+        "000000011100000000",
+        "000000000000000000"
+      ],
+      // Srdíčka <3 <3
+      heart: [
+        "000000000000000000",
+        "000011100001110000",
+        "000111110011111000",
+        "001111111111111100",
+        "001111111111111100",
+        "001111111111111100",
+        "000111111111111000",
+        "000011111111110000",
+        "000001111111100000",
+        "000000111111000000",
+        "000000001100000000",
+        "000000000000000000"
+      ],
+      // Naštvané oči (levé > , pravé <)
+      angryLeft: [
+        "000000000000000000",
+        "000111000000000000",
+        "000011110000000000",
+        "000000111100000000",
+        "000000001111000000",
+        "000000000011110000",
+        "000000000011110000",
+        "000000001111000000",
+        "000000111100000000",
+        "000011110000000000",
+        "000111000000000000",
+        "000000000000000000"
+      ],
+      angryRight: [
+        "000000000000000000",
+        "000000000000111000",
+        "000000000011110000",
+        "000000001111000000",
+        "000000111100000000",
+        "000011110000000000",
+        "000011110000000000",
+        "000000111100000000",
+        "000000001111000000",
+        "000000000011110000",
+        "000000000000111000",
+        "000000000000000000"
+      ],
+      // Překvapené O O
+      surprised: [
+        "000000000000000000",
+        "000000111111000000",
+        "000011111111110000",
+        "000111000000111000",
+        "000110000000011000",
+        "000110000000011000",
+        "000110000000011000",
+        "000110000000011000",
+        "000111000000111000",
+        "000011111111110000",
+        "000000111111000000",
+        "000000000000000000"
+      ],
+      // K.O. + +
+      dead: [
+        "000000000000000000",
+        "000000011110000000",
+        "000000011110000000",
+        "000000011110000000",
+        "000111111111111000",
+        "000111111111111000",
+        "000111111111111000",
+        "000111111111111000",
+        "000000011110000000",
+        "000000011110000000",
+        "000000011110000000",
+        "000000000000000000"
+      ]
+    };
+
+    function applyPreset(name) {
+      let leftPattern = EYE_PATTERNS.xx;
+      let rightPattern = EYE_PATTERNS.xx;
+
+      if (name === 'xx') {
+        leftPattern = EYE_PATTERNS.xx;
+        rightPattern = EYE_PATTERNS.xx;
+      } else if (name === 'happy') {
+        leftPattern = EYE_PATTERNS.happy;
+        rightPattern = EYE_PATTERNS.happy;
+      } else if (name === 'wink') {
+        leftPattern = EYE_PATTERNS.xx;
+        rightPattern = EYE_PATTERNS.wink;
+      } else if (name === 'question') {
+        leftPattern = EYE_PATTERNS.question;
+        rightPattern = EYE_PATTERNS.question;
+      } else if (name === 'heart') {
+        leftPattern = EYE_PATTERNS.heart;
+        rightPattern = EYE_PATTERNS.heart;
+      } else if (name === 'angry') {
+        leftPattern = EYE_PATTERNS.angryLeft;
+        rightPattern = EYE_PATTERNS.angryRight;
+      } else if (name === 'surprised') {
+        leftPattern = EYE_PATTERNS.surprised;
+        rightPattern = EYE_PATTERNS.surprised;
+      } else if (name === 'dead') {
+        leftPattern = EYE_PATTERNS.dead;
+        rightPattern = EYE_PATTERNS.dead;
+      }
+
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < 18; c++) {
+          matrix[r][c] = leftPattern[r][c] === '1' ? 1 : 0;
+          matrix[r][c + 18] = rightPattern[r][c] === '1' ? 1 : 0;
+        }
+      }
+
+      refreshGridVisuals();
+      log(`Načtena šablona výrazu: "${name.toUpperCase()}"`);
+    }
+
+    // ==========================================
+    // WEB BLUETOOTH PŘIPOJENÍ A OBJEKTY
+    // ==========================================
+    function updateConnectionUI(connected, deviceName = '') {
+      if (connected) {
+        statusDotEl.className = 'w-2.5 h-2.5 rounded-full bg-dedsec-green animate-ping';
+        statusTextEl.textContent = 'PŘIPOJENO';
+        statusTextEl.className = 'text-dedsec-green font-bold';
+        deviceInfoEl.textContent = `Zařízení: ${deviceName}`;
+        btnConnect.disabled = true;
+        btnConnect.classList.add('opacity-50');
+        btnDisconnect.disabled = false;
+      } else {
+        statusDotEl.className = 'w-2.5 h-2.5 rounded-full bg-red-500';
+        statusTextEl.textContent = 'ODPOJENO';
+        statusTextEl.className = 'text-zinc-300 font-semibold';
+        deviceInfoEl.textContent = 'Zařízení: žádné';
+        btnConnect.disabled = false;
+        btnConnect.classList.remove('opacity-50');
+        btnDisconnect.disabled = true;
+      }
+    }
+
+    async function connectBLE() {
+      if (!navigator.bluetooth) {
+        log('Web Bluetooth API není podporováno v tomto prohlížeči.', 'error');
+        return;
+      }
+
+      try {
+        log('Vyhledávám Bluetooth zařízení (GLASSES / SL-004)...');
+
+        bleDevice = await navigator.bluetooth.requestDevice({
+          filters: [
+            { namePrefix: 'GLASSES' },
+            { namePrefix: 'SL-' },
+            { namePrefix: 'LED' }
+          ],
+          optionalServices: OPTIONAL_SERVICES
+        });
+
+        bleDevice.addEventListener('gattserverdisconnected', onDisconnected);
+        log(`Vybráno zařízení: ${bleDevice.name || 'Neznámé'} (${bleDevice.id})`, 'info');
+
+        log('Připojuji se ke GATT serveru...');
+        bleServer = await bleDevice.gatt.connect();
+
+        updateConnectionUI(true, bleDevice.name || 'GLASSES-BLE');
+        log('GATT server připojen! Načítám služby a charakteristiky...', 'success');
+
+        discoveredCharacteristics.clear();
+        const services = await bleServer.getPrimaryServices();
+
+        for (const service of services) {
+          log(`Služba nalezena: ${service.uuid}`);
+          try {
+            const chars = await service.getCharacteristics();
+            for (const char of chars) {
+              const uuidLower = char.uuid.toLowerCase();
+              discoveredCharacteristics.set(uuidLower, char);
+
+              // Uložíme i zkrácenou podobu 16-bit UUID (např. 0xae01)
+              if (uuidLower.startsWith('0000') && uuidLower.endsWith('-0000-1000-8000-00805f9b34fb')) {
+                const shortHex = '0x' + uuidLower.slice(4, 8);
+                discoveredCharacteristics.set(shortHex, char);
+              }
+
+              const props = [];
+              if (char.properties.write) props.push('WRITE');
+              if (char.properties.writeWithoutResponse) props.push('WRITE_NO_RESP');
+              if (char.properties.notify) props.push('NOTIFY');
+              if (char.properties.read) props.push('READ');
+
+              log(`  └─ Charakteristika: ${char.uuid} [${props.join(', ')}]`);
+
+              // Pokud má NOTIFY, přihlásíme se k odběru odpovědí z brýlí
+              if (char.properties.notify) {
+                try {
+                  await char.startNotifications();
+                  char.addEventListener('characteristicvaluechanged', (event) => {
+                    const val = new Uint8Array(event.target.value.buffer);
+                    log(`Odpověď z brýlí (${char.uuid.slice(4, 8)}): ${bytesToHex(val)}`, 'rx');
+                  });
+                } catch (e) {
+                  // Některé systémové notify charakteristiky nelze odebírat
+                }
+              }
+            }
+          } catch (err) {
+            log(`Nelze načíst charakteristiky služby ${service.uuid}: ${err.message}`, 'warn');
+          }
+        }
+
+        log('Inicializace dokončena. Můžeš odesílat vzory nebo HEX příkazy!', 'success');
+      } catch (error) {
+        log(`Chyba připojení: ${error.message}`, 'error');
+        updateConnectionUI(false);
+      }
+    }
+
+    function disconnectBLE() {
+      if (bleDevice && bleDevice.gatt.connected) {
+        bleDevice.gatt.disconnect();
+        log('Odpojeno uživatelem.', 'warn');
+      }
+      updateConnectionUI(false);
+    }
+
+    function onDisconnected() {
+      log('Spojení s brýlemi bylo přerušeno.', 'warn');
+      updateConnectionUI(false);
+    }
+
+    // ==========================================
+    // PŘEVOD MATICE 12x36 NA BAJTY A ODESLÁNÍ
+    // ==========================================
+    function bytesToHex(uint8Array) {
+      return Array.from(uint8Array)
+        .map((b) => b.toString(16).padStart(2, '0').toUpperCase())
+        .join(' ');
+    }
+
+    function hexStringToBytes(hexStr) {
+      const cleaned = hexStr.replace(/[^0-9a-fA-F]/g, '');
+      if (cleaned.length === 0 || cleaned.length % 2 !== 0) {
+        throw new Error('Neplatný HEX řetězec (musí mít sudý počet hexadecimálních znaků).');
+      }
+      const bytes = new Uint8Array(cleaned.length / 2);
+      for (let i = 0; i < cleaned.length; i += 2) {
+        bytes[i / 2] = parseInt(cleaned.substr(i, 2), 16);
+      }
+      return bytes;
+    }
+
+    // Převod 12x36 matice na 54 bajtů (432 bitů) - sloupcově (36 sloupců po 12 bitech = 1.5 bajtu na sloupec)
+    function encodeMatrixColumnMajor() {
+      const bits = [];
+      for (let c = 0; c < COLS; c++) {
+        for (let r = 0; r < ROWS; r++) {
+          bits.push(matrix[r][c]);
+        }
+      }
+      const bytes = new Uint8Array(54);
+      for (let i = 0; i < 54; i++) {
+        let byte = 0;
+        for (let b = 0; b < 8; b++) {
+          if (bits[i * 8 + b]) {
+            byte |= (1 << (7 - b));
+          }
+        }
+        bytes[i] = byte;
+      }
+      return bytes;
+    }
+
+    // Převod 12x36 matice na 54 bajtů - řádkově (12 řádků po 36 bitech)
+    function encodeMatrixRowMajor() {
+      const bits = [];
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          bits.push(matrix[r][c]);
+        }
+      }
+      const bytes = new Uint8Array(54);
+      for (let i = 0; i < 54; i++) {
+        let byte = 0;
+        for (let b = 0; b < 8; b++) {
+          if (bits[i * 8 + b]) {
+            byte |= (1 << (7 - b));
+          }
+        }
+        bytes[i] = byte;
+      }
+      return bytes;
+    }
+
+    // Zápis bajtů do vybrané charakteristiky (s automatickým dělením po 20 bajtech pro BLE MTU)
+    async function writeBytesToBLE(dataBytes) {
+      if (!bleDevice || !bleDevice.gatt.connected) {
+        log('Nelze odeslat: brýle nejsou připojené! (Náhled packetu viz níže)', 'warn');
+        log(`Simulace TX (${dataBytes.length} B): ${bytesToHex(dataBytes)}`, 'tx');
+        return;
+      }
+
+      const targetKey = charSelect.value.toLowerCase();
+      let characteristic = discoveredCharacteristics.get(targetKey);
+
+      // Záložní vyhledání podle částečné shody UUID
+      if (!characteristic) {
+        for (const [key, charObj] of discoveredCharacteristics.entries()) {
+          if (key.includes(targetKey.replace('0x', ''))) {
+            characteristic = charObj;
+            break;
+          }
+        }
+      }
+
+      if (!characteristic) {
+        log(`Charakteristika "${charSelect.value}" nebyla na připojeném zařízení nalezena. Zkus vybrat jinou v nabídce.`, 'error');
+        return;
+      }
+
+      const mode = writeModeSelect.value;
+      const CHUNK_SIZE = 20; // Standardní bezpečný BLE MTU limit
+
+      try {
+        for (let offset = 0; offset < dataBytes.length; offset += CHUNK_SIZE) {
+          const chunk = dataBytes.slice(offset, offset + CHUNK_SIZE);
+
+          if (mode === 'withoutResponse') {
+            await characteristic.writeValueWithoutResponse(chunk);
+          } else if (mode === 'withResponse') {
+            await characteristic.writeValueWithResponse(chunk);
+          } else {
+            // Auto režim
+            if (characteristic.properties.writeWithoutResponse) {
+              await characteristic.writeValueWithoutResponse(chunk);
+            } else {
+              await characteristic.writeValueWithResponse(chunk);
+            }
+          }
+
+          log(`Odesláno (${chunk.length} B) -> ${bytesToHex(chunk)}`, 'tx');
+
+          // Krátká pauza mezi pakety pro stabilitu čipu Jieli
+          if (dataBytes.length > CHUNK_SIZE) {
+            await new Promise((res) => setTimeout(res, 25));
+          }
+        }
+      } catch (err) {
+        log(`Chyba při zápisu do BLE: ${err.message}`, 'error');
+      }
+    }
+
+    // Sestavení a odeslání matice
+    async function sendMatrixPattern() {
+      const format = packetFormatSelect.value;
+      let payload;
+
+      if (format === 'raw_54') {
+        payload = encodeMatrixColumnMajor();
+      } else if (format === 'raw_row_54') {
+        payload = encodeMatrixRowMajor();
+      } else {
+        // SL-004 / Jieli rámec: hlavička [0x05, 0x00, 0x36, 0x00, 0x01] + 54 bajtů bitmapy
+        const bitmap = encodeMatrixColumnMajor();
+        const header = new Uint8Array([0x05, 0x00, 0x36, 0x00, 0x01]);
+        payload = new Uint8Array(header.length + bitmap.length);
+        payload.set(header, 0);
+        payload.set(bitmap, header.length);
+      }
+
+      log(`Připravuji odeslání matice 12×36 (${payload.length} bajtů, formát: ${format})...`);
+      await writeBytesToBLE(payload);
+    }
+
+    // ==========================================
+    // UDÁLOSTI TLAČÍTEK
+    // ==========================================
+    btnConnect.addEventListener('click', connectBLE);
+    btnDisconnect.addEventListener('click', disconnectBLE);
+
+    document.getElementById('btnSendMatrix').addEventListener('click', sendMatrixPattern);
+
+    document.getElementById('btnSendHex').addEventListener('click', async () => {
+      try {
+        const bytes = hexStringToBytes(hexInput.value);
+        await writeBytesToBLE(bytes);
+      } catch (err) {
+        log(err.message, 'error');
+      }
+    });
+
+    document.querySelectorAll('.quick-hex').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const hex = btn.dataset.hex;
+        hexInput.value = hex;
+        try {
+          const bytes = hexStringToBytes(hex);
+          await writeBytesToBLE(bytes);
+        } catch (err) {
+          log(err.message, 'error');
+        }
+      });
+    });
+
+    document.querySelectorAll('.preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        // Zvýraznění aktivního tlačítka
+        document.querySelectorAll('.preset-btn').forEach((b) => {
+          b.classList.remove('border-dedsec-accent/60', 'text-dedsec-accent');
+          b.classList.add('border-zinc-700', 'text-white');
+        });
+        btn.classList.remove('border-zinc-700', 'text-white');
+        btn.classList.add('border-dedsec-accent/60', 'text-dedsec-accent');
+
+        applyPreset(btn.dataset.preset);
+      });
+    });
+
+    document.getElementById('btnClear').addEventListener('click', () => {
+      matrix = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
+      refreshGridVisuals();
+      log('Matice vymazána.');
+    });
+
+    document.getElementById('btnInvert').addEventListener('click', () => {
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          matrix[r][c] = matrix[r][c] === 1 ? 0 : 1;
+        }
+      }
+      refreshGridVisuals();
+      log('Matice invertována.');
+    });
+
+    previewColorSelect.addEventListener('change', refreshGridVisuals);
+
+    document.getElementById('btnClearLog').addEventListener('click', () => {
+      consoleLogEl.innerHTML = '';
+    });
+
+    // ==========================================
+    // INICIALIZACE PO NAČTENÍ STRÁNKY
+    // ==========================================
+    window.addEventListener('DOMContentLoaded', () => {
+      buildGrid();
+      applyPreset('xx');
+      checkBluetoothSupport();
+    });
+  </script>
+</body>
+</html>
